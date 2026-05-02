@@ -1,0 +1,54 @@
+#!/bin/sh
+# wipe-sata-secure — ATA Secure Erase via hdparm.
+#
+# Procedure:
+#   1. If frozen, unfreeze (suspend/resume)
+#   2. Set a temporary user password ("p")
+#   3. Issue --security-erase (or --security-erase-enhanced if supported)
+#   4. The drive returns to "not enabled" state automatically on completion.
+set -eu
+
+DEV="${1:?usage: wipe-sata-secure /dev/sdX}"
+LOG=/var/log/wipe.log
+PASS=p
+
+log() { printf '[%s] %s\n' "$(date -Iseconds)" "$*" | tee -a "$LOG" >&2; }
+
+[ -b "$DEV" ] || { log "$DEV is not a block device"; exit 2; }
+
+INFO=$(hdparm -I "$DEV" 2>&1 || true)
+
+if echo "$INFO" | grep -q "frozen$"; then
+    log "$DEV is frozen — calling unfreeze"
+    unfreeze "$DEV" || { log "could not unfreeze $DEV"; exit 3; }
+    INFO=$(hdparm -I "$DEV")
+fi
+
+if ! echo "$INFO" | grep -q "supported.*security feature"; then
+    log "ATA Security feature set not supported on $DEV"
+    exit 4
+fi
+
+ENHANCED=""
+if echo "$INFO" | grep -q "supported: enhanced erase"; then
+    ENHANCED="-enhanced"
+    log "enhanced secure erase supported, will use it"
+fi
+
+EST=$(echo "$INFO" | grep -E "for SECURITY ERASE UNIT" | head -n1 || true)
+log "estimated time: $EST"
+
+log "setting temporary user password"
+hdparm --user-master u --security-set-pass "$PASS" "$DEV" 2>&1 | tee -a "$LOG"
+
+log "issuing security erase${ENHANCED:+ (enhanced)}"
+if [ -n "$ENHANCED" ]; then
+    time hdparm --user-master u --security-erase-enhanced "$PASS" "$DEV" 2>&1 | tee -a "$LOG"
+else
+    time hdparm --user-master u --security-erase "$PASS" "$DEV" 2>&1 | tee -a "$LOG"
+fi
+
+# Sanity: security state should be "not enabled" again
+STATE=$(hdparm -I "$DEV" | grep -E "^\s*(not\s+)?(enabled|locked|frozen)" || true)
+log "post-erase security state: $STATE"
+log "wipe-sata-secure complete on $DEV"

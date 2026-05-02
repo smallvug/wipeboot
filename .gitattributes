@@ -1,0 +1,19 @@
+# Default: let git auto-detect, but always commit LF
+* text=auto eol=lf
+
+# Shell scripts and Linux config files MUST stay LF — they are baked into a
+# Linux live ISO at build time.
+overlay/** text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.txt text eol=lf
+
+# Binary files: never touch
+*.iso binary
+*.img binary
+*.tar.gz binary
+*.png binary

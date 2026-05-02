@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install system deps for shell tests
+        run: sudo apt-get update && sudo apt-get install -y jq
+
+      - name: Install Python deps
+        run: |
+          pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint
+        run: ruff check wipeboot tests
+
+      - name: Run unit tests
+        run: pytest -v
+
+  build-iso:
+    needs: test
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            xorriso syslinux syslinux-common \
+            mtools squashfs-tools dosfstools \
+            grub-efi-amd64-bin grub-pc-bin \
+            jq
+
+      - name: Install wipeboot
+        run: pip install -e .
+
+      - name: Build ISO
+        run: sudo $(which wipeboot) build --output dist/wipeboot.iso
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wipeboot-iso
+          path: dist/wipeboot.iso
+
+      - name: Attach ISO to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/wipeboot.iso
+          generate_release_notes: true

@@ -1,0 +1,46 @@
+#!/bin/sh
+# verify — sample N random sectors from DEV and check that they're either
+# all-zero or all-random (i.e. not the original data). Prints PASS/FAIL.
+#
+# This is a sanity check, not a forensic guarantee.
+set -eu
+
+DEV="${1:?usage: verify /dev/sdX}"
+SAMPLES="${SAMPLES:-32}"
+LOG=/var/log/wipe.log
+
+log() { printf '[%s] %s\n' "$(date -Iseconds)" "$*" | tee -a "$LOG" >&2; }
+
+[ -b "$DEV" ] || { log "$DEV is not a block device"; exit 2; }
+
+SIZE=$(blockdev --getsize64 "$DEV")
+SECTORS=$(( SIZE / 512 ))
+[ "$SECTORS" -gt 0 ] || { log "device too small"; exit 3; }
+
+zero_count=0
+random_count=0
+
+i=0
+while [ "$i" -lt "$SAMPLES" ]; do
+    off=$(( $(od -An -N4 -tu4 /dev/urandom | tr -d ' \n') % SECTORS ))
+    hex=$(dd if="$DEV" bs=512 count=1 skip="$off" status=none 2>/dev/null | xxd -p | tr -d '\n')
+    if printf '%s' "$hex" | grep -qE '^0+$'; then
+        zero_count=$(( zero_count + 1 ))
+    else
+        # Crude entropy check: count distinct bytes
+        unique=$(printf '%s' "$hex" | fold -w2 | sort -u | wc -l)
+        if [ "$unique" -gt 60 ]; then
+            random_count=$(( random_count + 1 ))
+        fi
+    fi
+    i=$(( i + 1 ))
+done
+
+log "samples=$SAMPLES zero=$zero_count random=$random_count"
+if [ $(( zero_count + random_count )) -eq "$SAMPLES" ]; then
+    log "PASS — every sampled sector is zero or high-entropy"
+    exit 0
+else
+    log "FAIL — some sectors look like leftover structured data"
+    exit 1
+fi

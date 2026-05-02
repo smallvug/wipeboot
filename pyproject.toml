@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wipeboot"
+version = "0.1.0"
+description = "Build a bootable USB that securely erases laptop SSDs/HDDs (NVMe Sanitize, ATA Secure Erase, Crypto Erase)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "wipeboot contributors" }]
+keywords = ["secure-erase", "nvme", "ssd", "wipe", "bootable-usb", "alpine-linux"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: System :: Recovery Tools",
+]
+dependencies = [
+    "click>=8.1",
+    "requests>=2.31",
+    "rich>=13.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-mock>=3.12",
+    "ruff>=0.5",
+]
+
+[project.scripts]
+wipeboot = "wipeboot.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/your-username/wipeboot"
+Issues = "https://github.com/your-username/wipeboot/issues"
+
+[tool.setuptools.packages.find]
+include = ["wipeboot*"]
+exclude = ["tests*", "overlay*", "docs*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

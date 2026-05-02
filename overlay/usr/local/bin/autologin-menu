@@ -1,0 +1,4 @@
+#!/bin/sh
+# autologin-menu — exec'd by getty in place of /bin/login.
+# Logs in as root and immediately starts the wipe menu.
+exec /bin/login -f root -c /usr/local/bin/wipe-menu-loop

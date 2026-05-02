@@ -1,0 +1,15 @@
+
+  ┌──────────────────────────────────────────────────────────────────┐
+  │                                                                  │
+  │                        w i p e b o o t                           │
+  │                                                                  │
+  │            secure storage erasure live environment               │
+  │                                                                  │
+  │   This system permanently destroys data on the disks you point   │
+  │   it at. There is no undo. There is no recovery.                 │
+  │                                                                  │
+  │   Logs are written to /var/log/wipe.log                          │
+  │   Source: https://github.com/smallvug/wipeboot                   │
+  │                                                                  │
+  └──────────────────────────────────────────────────────────────────┘
+

@@ -1,0 +1,17 @@
+# wipeboot inittab
+# /etc/inittab — auto-launch wipe-menu on tty1 as root.
+
+::sysinit:/sbin/openrc sysinit
+::sysinit:/sbin/openrc boot
+::wait:/sbin/openrc default
+
+# Auto-login on tty1 and start the wipe menu.
+tty1::respawn:/sbin/getty -nl /usr/local/bin/autologin-menu 38400 tty1
+
+# Other ttys: regular login (useful for debugging if menu crashes)
+tty2::respawn:/sbin/getty 38400 tty2
+tty3::respawn:/sbin/getty 38400 tty3
+
+# Reboot/shutdown handlers
+::shutdown:/sbin/openrc shutdown
+::ctrlaltdel:/sbin/reboot

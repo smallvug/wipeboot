@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# wipe-init — OpenRC service: ensure /var/log exists and disable swap
+# auto-mount on boot so we never accidentally activate the target's swap.
+
+description="wipeboot one-time boot setup"
+
+depend() {
+    after localmount
+    before getty
+}
+
+start() {
+    ebegin "preparing wipeboot environment"
+    mkdir -p /var/log
+    : > /var/log/wipe.log
+    # Be loud, be safe: never auto-mount target disks.
+    swapoff -a 2>/dev/null || true
+    eend 0
+}

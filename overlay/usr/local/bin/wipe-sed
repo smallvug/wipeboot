@@ -1,0 +1,40 @@
+#!/bin/sh
+# wipe-sed — Crypto-erase a self-encrypting drive (TCG Opal) via sedutil-cli.
+#
+# Two modes:
+#   1. PSID revert — needs the PSID printed on the drive label.
+#      Usage: wipe-sed /dev/sdX <PSID>
+#   2. Owner revert — if the drive is unlocked and we have the SID password.
+#      Usage: wipe-sed /dev/sdX --sid <password>
+set -eu
+
+DEV="${1:?usage: wipe-sed /dev/sdX <PSID|--sid PASSWORD>}"
+shift
+LOG=/var/log/wipe.log
+
+log() { printf '[%s] %s\n' "$(date -Iseconds)" "$*" | tee -a "$LOG" >&2; }
+
+[ -b "$DEV" ] || { log "$DEV is not a block device"; exit 2; }
+
+if ! sedutil-cli --query "$DEV" 2>&1 | grep -q "Locking function"; then
+    log "$DEV does not appear to be SED-capable"
+    exit 3
+fi
+
+if [ "${1:-}" = "--sid" ]; then
+    PASS="${2:?--sid requires a password}"
+    log "performing owner revert (sedutil --revertNoErase) on $DEV"
+    sedutil-cli --revertNoErase "$PASS" "$DEV" 2>&1 | tee -a "$LOG"
+    log "performing crypto erase via factory --reverttper"
+    sedutil-cli --reverttper "$PASS" "$DEV" 2>&1 | tee -a "$LOG"
+else
+    PSID="$1"
+    if [ -z "$PSID" ]; then
+        log "PSID is required (printed on the drive label, usually 32 chars)"
+        exit 4
+    fi
+    log "performing PSID revert on $DEV (this triggers crypto erase)"
+    sedutil-cli --yesIreallywanttoERASEALLmydatausingthePSID "$PSID" "$DEV" 2>&1 | tee -a "$LOG"
+fi
+
+log "wipe-sed complete on $DEV"

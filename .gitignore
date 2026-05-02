@@ -1,0 +1,33 @@
+# Build artifacts
+build/
+dist/
+work/
+*.iso
+*.img
+*.tar.gz
+*.sha256
+
+# Cache
+.cache/
+~/.cache/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Logs
+*.log

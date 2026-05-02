@@ -1,0 +1,11 @@
+#!/bin/sh
+# wipe-menu-loop — wraps wipe-menu in a re-entry loop so the user can
+# erase multiple disks in one session.
+while :; do
+    /usr/local/bin/wipe-menu || true
+    if ! whiptail --title "Another disk?" --yesno \
+        "Erase another disk?\n\nNo = drop to root shell." 8 50; then
+        echo "wipeboot: returning to shell"
+        exec /bin/sh -l
+    fi
+done

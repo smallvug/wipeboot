@@ -1,0 +1,58 @@
+#!/bin/sh
+# detect-disks — emit a JSON array describing every non-USB block device.
+# Each element:
+#   { "path": "/dev/sda", "model": "...", "serial": "...", "size_bytes": N,
+#     "transport": "nvme|sata|usb|...", "rotational": 0|1,
+#     "sed_capable": 0|1, "frozen": 0|1, "mounted": 0|1 }
+set -eu
+
+LSBLK_JSON=$(lsblk -d -b -o NAME,SIZE,TRAN,ROTA,RM,MODEL,SERIAL,MOUNTPOINT --json)
+
+emit_disk() {
+    name=$1
+    path="/dev/$name"
+    size=$(echo "$LSBLK_JSON" | jq -r ".blockdevices[] | select(.name==\"$name\") | .size")
+    tran=$(echo "$LSBLK_JSON" | jq -r ".blockdevices[] | select(.name==\"$name\") | .tran // \"unknown\"")
+    rota=$(echo "$LSBLK_JSON" | jq -r ".blockdevices[] | select(.name==\"$name\") | .rota")
+    model=$(echo "$LSBLK_JSON" | jq -r ".blockdevices[] | select(.name==\"$name\") | .model // \"\"")
+    serial=$(echo "$LSBLK_JSON" | jq -r ".blockdevices[] | select(.name==\"$name\") | .serial // \"\"")
+    mountpoint=$(echo "$LSBLK_JSON" | jq -r ".blockdevices[] | select(.name==\"$name\") | .mountpoint // \"\"")
+
+    mounted=0
+    [ -n "$mountpoint" ] && mounted=1
+
+    sed_capable=0
+    if command -v sedutil-cli >/dev/null 2>&1; then
+        if sedutil-cli --query "$path" 2>/dev/null | grep -q "Locking function"; then
+            sed_capable=1
+        fi
+    fi
+
+    frozen=0
+    if [ "$tran" = "sata" ] || [ "$tran" = "ata" ]; then
+        if hdparm -I "$path" 2>/dev/null | grep -q "frozen$"; then
+            frozen=1
+        fi
+    fi
+
+    printf '{"path":"%s","model":"%s","serial":"%s","size_bytes":%s,"transport":"%s","rotational":%s,"sed_capable":%s,"frozen":%s,"mounted":%s}' \
+        "$path" "$model" "$serial" "$size" "$tran" "$rota" "$sed_capable" "$frozen" "$mounted"
+}
+
+first=1
+echo "$LSBLK_JSON" | jq -r '.blockdevices[] | select(.tran != "usb") | .name' | while read -r name; do
+    [ -z "$name" ] && continue
+    if [ $first -eq 1 ]; then
+        printf '['
+        first=0
+    else
+        printf ','
+    fi
+    emit_disk "$name"
+done
+
+# If no disks at all, emit empty array
+if [ $first -eq 1 ]; then
+    printf '['
+fi
+printf ']\n'

@@ -1,0 +1,127 @@
+#!/bin/sh
+# wipe-menu — interactive TUI: pick a disk, confirm, run the right wipe tool.
+set -eu
+
+LOG=/var/log/wipe.log
+mkdir -p "$(dirname "$LOG")"
+touch "$LOG"
+
+log() { printf '[%s] %s\n' "$(date -Iseconds)" "$*" | tee -a "$LOG" >&2; }
+
+# ─── 0. Splash & acknowledgement ─────────────────────────────────────────────
+whiptail --title "wipeboot" --msgbox "\
+        ████████████████████████████████████████
+        █                                      █
+        █   wipeboot — secure disk eraser      █
+        █                                      █
+        ████████████████████████████████████████
+
+This tool will PERMANENTLY ERASE the contents of an
+internal storage device.
+
+There is NO UNDO. There is NO RECOVERY. There is NO
+SECOND CHANCE.
+
+Press OK to continue." 18 60
+
+if ! whiptail --title "Confirm" --yesno \
+    "Have you backed up everything you want to keep?" 8 50; then
+    log "user declined backup acknowledgement"
+    exit 1
+fi
+
+# ─── 1. Detect candidate disks ───────────────────────────────────────────────
+DISKS_JSON=$(detect-disks)
+DISK_COUNT=$(echo "$DISKS_JSON" | jq 'length')
+
+if [ "$DISK_COUNT" -eq 0 ]; then
+    whiptail --title "No disks" --msgbox "No internal disks were detected." 8 50
+    exit 0
+fi
+
+# Build whiptail menu items: tag, description
+MENU_ARGS=""
+i=0
+while [ "$i" -lt "$DISK_COUNT" ]; do
+    path=$(echo "$DISKS_JSON" | jq -r ".[$i].path")
+    model=$(echo "$DISKS_JSON" | jq -r ".[$i].model")
+    size=$(echo "$DISKS_JSON" | jq -r ".[$i].size_bytes")
+    tran=$(echo "$DISKS_JSON" | jq -r ".[$i].transport")
+    mounted=$(echo "$DISKS_JSON" | jq -r ".[$i].mounted")
+
+    size_g=$(echo "scale=1; $size/1073741824" | bc)
+    label="$model (${size_g}G, $tran)"
+    [ "$mounted" = "1" ] && label="$label [MOUNTED]"
+
+    MENU_ARGS="$MENU_ARGS $path \"$label\""
+    i=$(( i + 1 ))
+done
+
+CHOICE=$(eval whiptail --title \"Select disk to ERASE\" \
+    --menu \"WARNING: data will be destroyed\" 20 70 10 $MENU_ARGS \
+    3>&1 1>&2 2>&3) || exit 1
+
+# ─── 2. Look up the chosen disk and ask for recommendation ───────────────────
+DISK_OBJ=$(echo "$DISKS_JSON" | jq -c ".[] | select(.path==\"$CHOICE\")")
+RECOMMEND=$(echo "$DISK_OBJ" | recommend)
+CMD=$(echo "$RECOMMEND" | cut -f1)
+EST=$(echo "$RECOMMEND" | cut -f2)
+REASON=$(echo "$RECOMMEND" | cut -f3)
+
+MODEL=$(echo "$DISK_OBJ" | jq -r .model)
+SERIAL=$(echo "$DISK_OBJ" | jq -r .serial)
+SIZE=$(echo "$DISK_OBJ" | jq -r .size_bytes)
+SIZE_G=$(echo "scale=2; $SIZE/1073741824" | bc)
+
+if echo "$DISK_OBJ" | jq -e '.mounted == 1' >/dev/null; then
+    whiptail --title "Refusing" --msgbox \
+        "$CHOICE is currently mounted. Unmount it first." 8 60
+    exit 1
+fi
+
+whiptail --title "Confirm target" --yesno "\
+Path:     $CHOICE
+Model:    $MODEL
+Serial:   $SERIAL
+Size:     ${SIZE_G} GiB
+
+Recommended method: $CMD
+Estimated time:     $EST
+Why:                $REASON
+
+Proceed?" 18 70 || exit 1
+
+# ─── 3. Final typed confirmation ─────────────────────────────────────────────
+TYPED=$(whiptail --title "FINAL CONFIRMATION" --inputbox \
+    "Type ERASE in capital letters to begin:" 10 60 \
+    3>&1 1>&2 2>&3) || exit 1
+
+if [ "$TYPED" != "ERASE" ]; then
+    whiptail --msgbox "Confirmation mismatch — aborted." 8 40
+    exit 1
+fi
+
+# ─── 4. Run the wipe ─────────────────────────────────────────────────────────
+log "user authorised $CMD on $CHOICE ($MODEL)"
+clear
+echo ">>> running $CMD $CHOICE"
+echo ">>> log: $LOG"
+echo
+
+if "$CMD" "$CHOICE"; then
+    log "$CMD succeeded on $CHOICE"
+    echo
+    echo ">>> running verify $CHOICE"
+    if verify "$CHOICE"; then
+        whiptail --title "Done" --msgbox "Erase completed and verified.\n\nLog: $LOG" 10 60
+    else
+        whiptail --title "Done (warning)" --msgbox \
+            "Erase completed but verify reported anomalies.\n\nLog: $LOG" 10 60
+    fi
+else
+    rc=$?
+    log "$CMD FAILED on $CHOICE (rc=$rc)"
+    whiptail --title "Failed" --msgbox \
+        "$CMD exited with code $rc.\n\nSee $LOG for details." 10 60
+    exit $rc
+fi

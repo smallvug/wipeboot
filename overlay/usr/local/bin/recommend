@@ -1,0 +1,37 @@
+#!/bin/sh
+# recommend — given a disk JSON object on stdin, print the recommended
+# wipe command name and an estimated time string, one per line:
+#   <command>\t<estimate>\t<reason>
+# Example: wipe-nvme\tseconds-minutes\tNVMe sanitize is a controller-level wipe
+set -eu
+
+JSON=$(cat)
+
+get() { echo "$JSON" | jq -r "$1"; }
+
+transport=$(get '.transport')
+rotational=$(get '.rotational')
+sed_capable=$(get '.sed_capable')
+
+case "$transport" in
+    nvme)
+        # Prefer crypto erase if drive supports it (sanicap bit). Fallback handled in wipe-nvme.
+        echo "wipe-nvme	seconds-minutes	NVMe sanitize is a controller-level wipe; bypasses wear leveling"
+        ;;
+    sata|ata)
+        if [ "$rotational" = "1" ]; then
+            echo "wipe-hdd	hours	Single-pass overwrite is sufficient for magnetic media"
+        elif [ "$sed_capable" = "1" ]; then
+            echo "wipe-sed	under-1-minute	Self-encrypting drive — destroying the key invalidates all data instantly"
+        else
+            echo "wipe-sata-secure	seconds-minutes	ATA Secure Erase is a controller-level wipe for SATA SSDs"
+        fi
+        ;;
+    *)
+        if [ "$rotational" = "1" ]; then
+            echo "wipe-hdd	hours	Unknown transport but rotational — treat as HDD"
+        else
+            echo "wipe-sata-secure	seconds-minutes	Unknown transport — try ATA Secure Erase first"
+        fi
+        ;;
+esac

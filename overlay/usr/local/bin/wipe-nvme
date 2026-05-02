@@ -1,0 +1,57 @@
+#!/bin/sh
+# wipe-nvme — erase an NVMe SSD using `nvme sanitize` or `nvme format`.
+#
+# Strategy:
+#   1. Check id-ctrl SANICAP for crypto-erase capability
+#   2. Prefer crypto erase (instant) when supported
+#   3. Fall back to block erase (sanitize -a 1)
+#   4. Final fallback: format with -s 1 (user-data erase)
+set -eu
+
+DEV="${1:?usage: wipe-nvme /dev/nvmeXnY}"
+LOG=/var/log/wipe.log
+
+log() { printf '[%s] %s\n' "$(date -Iseconds)" "$*" | tee -a "$LOG" >&2; }
+
+[ -b "$DEV" ] || { log "$DEV is not a block device"; exit 2; }
+case "$DEV" in
+    /dev/nvme*) ;;
+    *) log "$DEV does not look like NVMe"; exit 2;;
+esac
+
+CTRL="${DEV%n[0-9]*}"
+log "controller: $CTRL  namespace: $DEV"
+
+# SANICAP: bit 0=block erase, bit 1=overwrite, bit 2=crypto erase
+SANICAP=$(nvme id-ctrl "$CTRL" -o json 2>/dev/null | jq -r '.sanicap // 0')
+log "sanicap=$SANICAP"
+
+CRYPTO=$(( SANICAP & 0x4 ))
+BLOCK=$(( SANICAP & 0x1 ))
+
+if [ "$CRYPTO" -ne 0 ]; then
+    log "crypto erase supported — running: nvme sanitize -a 4 $CTRL (crypto)"
+    nvme sanitize -a 4 "$CTRL" 2>&1 | tee -a "$LOG"
+elif [ "$BLOCK" -ne 0 ]; then
+    log "block erase supported — running: nvme sanitize -a 2 $CTRL (block)"
+    nvme sanitize -a 2 "$CTRL" 2>&1 | tee -a "$LOG"
+else
+    log "sanitize not supported — falling back to: nvme format -s 1 $DEV"
+    nvme format -s 1 -f "$DEV" 2>&1 | tee -a "$LOG"
+    log "done"
+    exit 0
+fi
+
+# Poll sanitize-log until completion (sstat=1 means in-progress)
+log "polling sanitize status..."
+while :; do
+    SLOG=$(nvme sanitize-log "$CTRL" -o json 2>/dev/null || true)
+    SSTAT=$(echo "$SLOG" | jq -r '.sstat // 0')
+    PROG=$(echo "$SLOG" | jq -r '.sprog // 0')
+    pct=$(( PROG * 100 / 65535 ))
+    log "sanitize progress: ${pct}% (sstat=$SSTAT)"
+    [ "$SSTAT" -eq 1 ] || break
+    sleep 5
+done
+
+log "wipe-nvme complete on $DEV"

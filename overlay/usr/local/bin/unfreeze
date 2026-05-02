@@ -1,0 +1,30 @@
+#!/bin/sh
+# unfreeze — many BIOSes leave SATA drives in "frozen" security state.
+# Suspending and resuming the system normally clears it.
+set -eu
+
+DEV="${1:?usage: unfreeze /dev/sdX}"
+
+is_frozen() {
+    hdparm -I "$DEV" 2>/dev/null | grep -q "frozen$"
+}
+
+if ! is_frozen; then
+    echo "$DEV is not frozen"
+    exit 0
+fi
+
+echo "$DEV is frozen — suspending for 5s to clear the state..."
+# rtcwake schedules an RTC wake then suspends to RAM
+if rtcwake -m mem -s 5; then
+    sleep 2
+    if is_frozen; then
+        echo "warning: still frozen after suspend/resume" >&2
+        exit 1
+    fi
+    echo "$DEV is no longer frozen"
+    exit 0
+fi
+
+echo "rtcwake failed — try closing/opening the laptop lid manually" >&2
+exit 1

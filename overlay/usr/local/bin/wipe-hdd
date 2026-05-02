@@ -1,0 +1,30 @@
+#!/bin/sh
+# wipe-hdd — Single-pass random overwrite for spinning disks.
+#
+# Modern academic consensus is that one full pass of pseudo-random data is
+# sufficient for HDDs (NIST SP 800-88r1, Clear/Purge). Multi-pass schemes
+# (Gutmann, DoD 5220.22-M) target 1990s drive technology and waste hours.
+set -eu
+
+DEV="${1:?usage: wipe-hdd /dev/sdX}"
+LOG=/var/log/wipe.log
+
+log() { printf '[%s] %s\n' "$(date -Iseconds)" "$*" | tee -a "$LOG" >&2; }
+
+[ -b "$DEV" ] || { log "$DEV is not a block device"; exit 2; }
+
+# Prefer hdparm secure-erase if the drive supports it (faster, controller-side)
+INFO=$(hdparm -I "$DEV" 2>&1 || true)
+if echo "$INFO" | grep -q "supported.*security feature"; then
+    log "$DEV supports ATA Security — delegating to wipe-sata-secure"
+    exec wipe-sata-secure "$DEV"
+fi
+
+SIZE=$(blockdev --getsize64 "$DEV")
+log "overwriting $DEV (${SIZE} bytes) with one random pass"
+
+# shred with: -v verbose, -f force, -n 1 single pass random, -z zero-out final
+shred -vfz -n 1 "$DEV" 2>&1 | tee -a "$LOG"
+
+sync
+log "wipe-hdd complete on $DEV"
